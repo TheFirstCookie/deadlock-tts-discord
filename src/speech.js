@@ -1,8 +1,12 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { existsSync } from 'node:fs';
 
 const script = fileURLToPath(new URL('../scripts/tts.ps1', import.meta.url));
+const piperScript = fileURLToPath(new URL('../scripts/piper-worker.py', import.meta.url));
+const piperPython = fileURLToPath(new URL('../.tmp/piper-venv/Scripts/python.exe', import.meta.url));
+const piperModels = fileURLToPath(new URL('../.tmp/piper-voices/', import.meta.url));
 
 export function selectVoice(voices, sender, text) {
   const language = /\p{Script=Cyrillic}/u.test(text) ? 'ru' : 'en';
@@ -13,21 +17,22 @@ export function selectVoice(voices, sender, text) {
   return choices[hash % choices.length]?.name ?? '';
 }
 
-export class Speech {
+class SpeechWorker {
   #child;
   #requests = new Map();
   #id = 0;
   #ready;
   voices = [];
 
-  constructor() {
-    this.#child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script], { windowsHide: true });
+  constructor(command, args, label) {
+    this.label = label;
+    this.#child = spawn(command, args, { windowsHide: true });
     const lines = createInterface({ input: this.#child.stdout });
     this.#ready = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { reject(new Error('Windows TTS did not initialize.')); this.close(); }, 15000);
+      const timer = setTimeout(() => { reject(new Error(`${label} did not initialize.`)); this.close(); }, 30000);
       const fail = error => { clearTimeout(timer); reject(error); this.#fail(error); };
       this.#child.on('error', fail);
-      this.#child.on('exit', code => fail(new Error(`Windows TTS exited (${code}).`)));
+      this.#child.on('exit', code => fail(new Error(`${label} exited (${code}).`)));
       this.#child.stdin.on('error', fail);
       lines.on('line', line => {
         try {
@@ -47,7 +52,7 @@ export class Speech {
         } catch (error) { fail(error); }
       });
     });
-    this.#child.stderr.on('data', data => console.error(`Windows TTS: ${data.toString().trim()}`));
+    this.#child.stderr.on('data', data => console.error(`${label}: ${data.toString().trim()}`));
   }
 
   async ready() { await this.#ready; }
@@ -62,12 +67,12 @@ export class Speech {
 
   async synthesize(text, { voice = '', rate = 1, volume = 70 } = {}) {
     await this.ready();
-    if (this.#child.exitCode !== null || this.#child.killed) throw new Error('Windows TTS is unavailable. Restart the bot.');
+    if (this.#child.exitCode !== null || this.#child.killed) throw new Error(`${this.label} is unavailable. Restart the companion.`);
     const id = ++this.#id;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#requests.delete(id);
-        reject(new Error('Windows TTS timed out.'));
+        reject(new Error(`${this.label} timed out.`));
         this.close();
       }, 30000);
       this.#requests.set(id, { resolve, reject, timer });
@@ -76,6 +81,37 @@ export class Speech {
   }
 
   close() { this.#child.kill(); }
+}
+
+export class Speech {
+  #windows = new SpeechWorker('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script], 'Windows TTS');
+  #piper;
+  voices = [];
+
+  async ready() {
+    await this.#windows.ready();
+    if (this.voices.length) return;
+    this.voices = [...this.#windows.voices];
+    if (existsSync(piperPython) && existsSync(piperModels)) {
+      const piper = new SpeechWorker(piperPython, ['-X', 'utf8', piperScript, piperModels], 'Romanian Piper TTS');
+      try {
+        await piper.ready();
+        this.#piper = piper;
+        this.voices.push(...piper.voices);
+      } catch (error) {
+        piper.close();
+        console.warn(`Romanian voice unavailable: ${error.message}`);
+      }
+    }
+  }
+
+  async synthesize(text, options = {}) {
+    await this.ready();
+    const worker = this.#piper?.voices.some(voice => voice.name === options.voice) ? this.#piper : this.#windows;
+    return worker.synthesize(text, options);
+  }
+
+  close() { this.#windows.close(); this.#piper?.close(); }
 
   voiceFor(sender, text) {
     return selectVoice(this.voices, sender, text);

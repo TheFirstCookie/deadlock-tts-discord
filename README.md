@@ -58,6 +58,12 @@ The Discord bot can run on a Linux server around the clock. The Windows companio
 
 To run the companion automatically in the background when you sign in to Windows, execute `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/install-companion-startup.ps1` after setting up `.env`. Use Windows Task Scheduler to stop or disable the **Deadlock TTS Companion** task. Its logs are in `.tmp/companion.log` and `.tmp/companion-errors.log`.
 
+### Romanian neural voices (optional)
+
+With Python 3.9 or newer installed, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/install-romanian-voices.ps1` to install a local Piper runtime and two Romanian models. Restart the companion, then select `/voice name:Romanian Liana (Neural)` or `/voice name:Romanian Mihai (Neural)`. Liana is trained to pronounce common English loanwords within Romanian text. The models run on your PC and do not add cloud TTS costs.
+
+The Liana model and its Romanian dictionary are by [eduardem](https://huggingface.co/eduardem/piper-liana-romanian), licensed CC BY-NC 4.0 for non-commercial use. Mihai is from [Piper Voices](https://huggingface.co/rhasspy/piper-voices/tree/main/ro/ro_RO/mihai/medium) and its model card identifies the dataset as CC0. The runtime and downloaded models stay in the ignored `.tmp` directory.
+
 ## Credits
 
 The companion uses the existing [Deadlock Chat Logger](https://gamebanana.com/mods/748784) mod by PedritoGMG. The mod is downloaded separately from its original author. Discord voice support is provided by discord.js and @discordjs/voice.
