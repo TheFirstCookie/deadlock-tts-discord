@@ -9,13 +9,16 @@ import numpy as np
 from piper_tts import PiperVoice, SynthesisConfig
 
 
-MODELS = {
-    "Romanian Liana (Neural)": "ro_RO-liana-medium.onnx",
-    "Romanian Mihai (Neural)": "ro_RO-mihai-medium.onnx",
+PRESETS = {
+    "Romanian Liana (Neural)": ("ro_RO-liana-medium.onnx", 0),
+    "Romanian Mihai (Neural)": ("ro_RO-mihai-medium.onnx", 0),
+    "Romanian Goblin": ("ro_RO-mihai-medium.onnx", 6),
+    "Romanian Deep Boss": ("ro_RO-mihai-medium.onnx", -6),
+    "Romanian Helium": ("ro_RO-liana-medium.onnx", 5),
 }
 directory = Path(sys.argv[1])
 available = {
-    name: directory / filename for name, filename in MODELS.items()
+    name: (directory / filename, semitones) for name, (filename, semitones) in PRESETS.items()
     if (directory / filename).is_file() and (directory / f"{filename}.json").is_file()
 }
 voices = {}
@@ -29,18 +32,21 @@ def synthesize(request):
     name = request["voice"]
     if name not in available:
         raise ValueError("Romanian voice is unavailable.")
-    if name not in voices:
+    model, semitones = available[name]
+    if model not in voices:
         dictionary = directory / "espeak-ng-data"
         if dictionary.is_dir():
-            voices[name] = PiperVoice.load(available[name], espeak_data_dir=dictionary)
+            voices[model] = PiperVoice.load(model, espeak_data_dir=dictionary)
         else:
-            voices[name] = PiperVoice.load(available[name])
-    voice = voices[name]
+            voices[model] = PiperVoice.load(model)
+    voice = voices[model]
     text = unicodedata.normalize("NFC", request["text"]).translate(str.maketrans("şţŞŢ", "șțȘȚ"))
     text = text.replace(" says ", " spune: ", 1)
     rate = min(10, max(-10, int(request.get("rate", 1))))
     volume = min(100, max(0, int(request.get("volume", 70)))) / 100
-    scale = voice.config.length_scale / (1 + rate * 0.06)
+    pitch = 2 ** (semitones / 12)
+    # Compensate for the resampling speed so funny presets remain intelligible.
+    scale = voice.config.length_scale * pitch / (1 + rate * 0.06)
     config = SynthesisConfig(length_scale=scale,
                              noise_scale=voice.config.noise_scale,
                              noise_w_scale=voice.config.noise_w_scale,
@@ -54,8 +60,8 @@ def synthesize(request):
         raise ValueError("No speech generated.")
     mono = np.concatenate(chunks)
     # Discord expects 48 kHz, signed 16-bit, interleaved stereo PCM.
-    count = round(len(mono) * 48000 / voice.config.sample_rate)
-    resampled = np.interp(np.arange(count) * voice.config.sample_rate / 48000,
+    count = round(len(mono) * 48000 / (voice.config.sample_rate * pitch))
+    resampled = np.interp(np.arange(count) * voice.config.sample_rate * pitch / 48000,
                           np.arange(len(mono)), mono)
     pcm = np.repeat((np.clip(resampled, -1, 1) * 32767).astype("<i2"), 2)
     return base64.b64encode(pcm.tobytes()).decode("ascii")

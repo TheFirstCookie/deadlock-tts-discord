@@ -62,6 +62,8 @@ To run the companion automatically in the background when you sign in to Windows
 
 With Python 3.9 or newer installed, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/install-romanian-voices.ps1` to install a local Piper runtime and two Romanian models. Restart the companion, then select `/voice name:Romanian Liana (Neural)` or `/voice name:Romanian Mihai (Neural)`. Liana is trained to pronounce common English loanwords within Romanian text. The models run on your PC and do not add cloud TTS costs.
 
+For more playful accents, choose `Romanian Goblin` (squeaky male), `Romanian Deep Boss` (deep male), or `Romanian Helium` (high-pitched female) from `/voice`. These presets use the same Romanian models with pitch effects.
+
 The Liana model and its Romanian dictionary are by [eduardem](https://huggingface.co/eduardem/piper-liana-romanian), licensed CC BY-NC 4.0 for non-commercial use. Mihai is from [Piper Voices](https://huggingface.co/rhasspy/piper-voices/tree/main/ro/ro_RO/mihai/medium) and its model card identifies the dataset as CC0. The runtime and downloaded models stay in the ignored `.tmp` directory.
 
 ## Credits
