@@ -1,4 +1,5 @@
 import { WebSocket } from 'ws';
+import { lookup, Resolver } from 'node:dns';
 import { setTimeout as delay } from 'node:timers/promises';
 import { findDeadlockLog } from './config.js';
 import { followLog, parseChatLine } from './chat.js';
@@ -13,6 +14,23 @@ const speech = new Speech();
 const abort = new AbortController();
 let socket;
 let state = 'starting';
+
+// New Fly hostnames can be negatively cached by the local DNS resolver. Use a
+// public resolver only for Fly's public DNS name if the normal lookup fails.
+const publicDns = new Resolver({ timeout: 2000, tries: 2 });
+publicDns.setServers(['1.1.1.1', '8.8.8.8']);
+function bridgeLookup(hostname, options, callback) {
+  lookup(hostname, options, (error, address, family) => {
+    if (!error || !hostname.endsWith('.fly.dev')) { callback(error, address, family); return; }
+    const targetFamily = options.family === 6 ? 6 : 4;
+    const resolve = targetFamily === 6 ? publicDns.resolve6.bind(publicDns) : publicDns.resolve4.bind(publicDns);
+    resolve(hostname, (fallbackError, addresses) => {
+      if (fallbackError || !addresses.length) { callback(fallbackError ?? error); return; }
+      if (options.all) callback(null, addresses.map(address => ({ address, family: targetFamily })));
+      else callback(null, addresses[0], targetFamily);
+    });
+  });
+}
 
 function send(data, target = socket) {
   if (target?.readyState === WebSocket.OPEN) target.send(JSON.stringify(data));
@@ -31,7 +49,7 @@ try {
   }, { signal: abort.signal, onState: next => { state = next; console.log(`Log: ${state}`); send({ type: 'state', state }); } }).catch(error => { console.error(error.message); process.exitCode = 1; shutdown(); });
 
   while (!abort.signal.aborted) {
-    const connection = new WebSocket(url, { headers: { Authorization: `Bearer ${secret}` }, handshakeTimeout: 10000 });
+    const connection = new WebSocket(url, { headers: { Authorization: `Bearer ${secret}` }, handshakeTimeout: 10000, lookup: bridgeLookup });
     socket = connection;
     await new Promise(resolve => {
       connection.on('open', () => {

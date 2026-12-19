@@ -1,5 +1,5 @@
 # Replace the app name if Fly reports it is unavailable.
-app = "deadlock-tts-discord"
+app = "danie-deadlock-tts-discord"
 primary_region = "ams"
 
 [build]
@@ -23,3 +23,6 @@ primary_region = "ams"
   memory = "256mb"
   cpu_kind = "shared"
   cpus = 1
+
+[[restart]]
+  policy = "always"
