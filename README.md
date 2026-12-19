@@ -46,6 +46,18 @@ Set `LIBRETRANSLATE_URL` to the base URL of a running LibreTranslate instance (f
 - If `/join` is missing, ensure the bot was installed with application commands and the server ID is correct. Restart the bot to register guild commands again.
 - To remove the logger, disable it in Deadlock Mod Manager or remove only the VPK explicitly reported by the installer, with Deadlock closed.
 
+## Hosted bot (Fly.io or another server)
+
+The Discord bot can run on a Linux server around the clock. The Windows companion follows the game log and generates speech on the gaming PC, communicating over an authenticated WebSocket. While the PC is off, the Discord bot remains online and reports that the companion is offline.
+
+1. Generate a random bridge secret, for example `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Keep it private.
+2. Set the Discord token, server ID, owner ID and `BRIDGE_SECRET` as server environment secrets. The Dockerfile sets `BOT_MODE=server` and exposes port 8080. A single Fly Machine is sufficient. Use HTTPS/WSS via the hosting provider's TLS endpoint.
+3. For Fly.io, set a unique `app` in `fly.toml`, create the app, stage its secrets, then run `fly deploy --ha=false`. The config keeps one small Machine running. GitHub is optional. Check your plan and expected cost before deploying.
+4. On the gaming PC, set `BRIDGE_URL=wss://<your-app>.fly.dev/bridge` and the same `BRIDGE_SECRET` in `.env`, then run `npm run companion` in place of `npm start`.
+5. Use `/join` and `/test` in Discord. The server terminates unauthorized bridge connections and the PC companion reconnects automatically if the connection drops.
+
+To run the companion automatically in the background when you sign in to Windows, execute `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/install-companion-startup.ps1` after setting up `.env`. Use Windows Task Scheduler to stop or disable the **Deadlock TTS Companion** task. Its logs are in `.tmp/companion.log` and `.tmp/companion-errors.log`.
+
 ## Credits
 
 The companion uses the existing [Deadlock Chat Logger](https://gamebanana.com/mods/748784) mod by PedritoGMG. The mod is downloaded separately from its original author. Discord voice support is provided by discord.js and @discordjs/voice.

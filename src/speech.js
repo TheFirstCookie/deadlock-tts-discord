@@ -4,6 +4,15 @@ import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('../scripts/tts.ps1', import.meta.url));
 
+export function selectVoice(voices, sender, text) {
+  const language = /\p{Script=Cyrillic}/u.test(text) ? 'ru' : 'en';
+  const preferred = voices.filter(voice => voice.culture.startsWith(language));
+  const choices = preferred.length ? preferred : voices;
+  let hash = 0;
+  for (const char of sender) hash = (Math.imul(hash, 31) + char.codePointAt(0)) >>> 0;
+  return choices[hash % choices.length]?.name ?? '';
+}
+
 export class Speech {
   #child;
   #requests = new Map();
@@ -69,11 +78,6 @@ export class Speech {
   close() { this.#child.kill(); }
 
   voiceFor(sender, text) {
-    const language = /\p{Script=Cyrillic}/u.test(text) ? 'ru' : 'en';
-    const preferred = this.voices.filter(voice => voice.culture.startsWith(language));
-    const voices = preferred.length ? preferred : this.voices;
-    let hash = 0;
-    for (const char of sender) hash = (Math.imul(hash, 31) + char.codePointAt(0)) >>> 0;
-    return voices[hash % voices.length]?.name ?? '';
+    return selectVoice(this.voices, sender, text);
   }
 }

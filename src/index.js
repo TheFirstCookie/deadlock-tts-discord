@@ -4,10 +4,10 @@ import { Readable } from 'node:stream';
 import { getConfig } from './config.js';
 import { followLog, parseChatLine } from './chat.js';
 import { Speech } from './speech.js';
+import { RemoteSpeech } from './bridge.js';
 
 const config = getConfig();
 const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates] });
-const speech = new Speech();
 const player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Stop } });
 const abort = new AbortController();
 const queue = [];
@@ -17,6 +17,10 @@ let connection;
 let generation = 0;
 let processing = false;
 let logState = 'starting';
+const speech = config.remote ? new RemoteSpeech({
+  secret: config.secret, port: config.port, onChat: enqueue,
+  onState: state => { logState = state; console.log(`Log: ${state}`); },
+}) : new Speech();
 
 const command = (name, description) => new SlashCommandBuilder().setName(name).setDescription(description);
 const commands = [
@@ -169,7 +173,7 @@ client.on(Events.InteractionCreate, async interaction => {
         reply = `Translation: ${settings.translate ? 'on' : 'off'}.`;
         break;
       }
-      case 'test': reply = enqueue({ sender: 'Deadlock TTS', message: 'This is a voice test. Push mid!' }) ? 'Test message queued.' : 'Use /join and /resume first.'; break;
+      case 'test': reply = config.remote && !speech.connected ? 'The gaming PC companion is offline.' : enqueue({ sender: 'Deadlock TTS', message: 'This is a voice test. Push mid!' }) ? 'Test message queued.' : 'Use /join and /resume first.'; break;
       case 'status': reply = `Voice: ${connection?.state.status ?? 'disconnected'}\nLog: ${logState}\nPaused: ${settings.paused}\nQueued: ${queue.length}\nVoice setting: ${settings.voice}\nVolume: ${settings.volume}%\nTranslation: ${settings.translate ? 'enabled' : 'disabled'}`; break;
       default: reply = 'Unknown command.';
     }
@@ -208,13 +212,18 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 try {
   await speech.ready();
-  console.log(`Loaded ${speech.voices.length} Windows voices. Watching ${config.logPath}`);
-  const follow = followLog(config.logPath, line => {
-    const chat = parseChatLine(line);
-    if (chat) enqueue(chat);
-    else if (line.includes('[DLCHATLOG]') && line.includes('loaded')) console.log('Deadlock chat logger detected.');
-  }, { signal: abort.signal, onState: state => { logState = state; console.log(`Log: ${state}`); } });
-  follow.catch(error => { console.error(`Chat reader failed: ${error.message}`); shutdown(); process.exitCode = 1; });
+  if (config.remote) {
+    logState = 'companion offline';
+    console.log(`Listening for authenticated companions on port ${config.port}.`);
+  } else {
+    console.log(`Loaded ${speech.voices.length} Windows voices. Watching ${config.logPath}`);
+    const follow = followLog(config.logPath, line => {
+      const chat = parseChatLine(line);
+      if (chat) enqueue(chat);
+      else if (line.includes('[DLCHATLOG]') && line.includes('loaded')) console.log('Deadlock chat logger detected.');
+    }, { signal: abort.signal, onState: state => { logState = state; console.log(`Log: ${state}`); } });
+    follow.catch(error => { console.error(`Chat reader failed: ${error.message}`); shutdown(); process.exitCode = 1; });
+  }
   await client.login(config.token);
 } catch (error) {
   shutdown();

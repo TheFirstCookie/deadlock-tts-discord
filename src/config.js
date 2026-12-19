@@ -26,5 +26,8 @@ export function getConfig() {
   for (const [label, value] of [['DISCORD_GUILD_ID', guildId], ['DISCORD_OWNER_ID', ownerId]]) {
     if (!/^\d{17,20}$/.test(value ?? '')) throw new Error(`Set ${label} in .env.`);
   }
-  return { token, guildId, ownerId, logPath: findDeadlockLog(), translateUrl: process.env.LIBRETRANSLATE_URL?.trim(), translateKey: process.env.LIBRETRANSLATE_API_KEY?.trim() };
+  const remote = process.env.BOT_MODE === 'server';
+  const secret = process.env.BRIDGE_SECRET?.trim();
+  if (remote && (!secret || secret.length < 32)) throw new Error('Set BRIDGE_SECRET to a random secret of at least 32 characters.');
+  return { token, guildId, ownerId, remote, secret, port: Number(process.env.PORT ?? 8080), logPath: remote ? undefined : findDeadlockLog(), translateUrl: process.env.LIBRETRANSLATE_URL?.trim(), translateKey: process.env.LIBRETRANSLATE_API_KEY?.trim() };
 }
